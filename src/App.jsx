@@ -27,7 +27,6 @@ import {
   Stars
 } from 'lucide-react';
 
-// --- Firebase ---
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
@@ -53,7 +52,6 @@ const KATEGORI_OPTIONS = [
   "Komputer Riba", "Projektor", "Tablet", "Papan Pintar", "Aksesori", "Router", "Printer", "Lain-lain"
 ];
 
-// --- Animasi Latar Belakang Galaxy ---
 const GalaxyBackground = () => (
   <div className="fixed inset-0 z-[-1] overflow-hidden bg-gradient-to-br from-[#020617] via-[#0b0e24] to-[#1e1b4b]">
     <div className="absolute inset-0">
@@ -118,7 +116,6 @@ export default function App() {
   const [serviceForm, setServiceForm] = useState({ assetId: '', issue: '', reporter: '', dateReported: '', isdDate: '' });
   const [isScanningAdmin, setIsScanningAdmin] = useState(false);
 
-  // Styling & Scripts
   useEffect(() => {
     const style = document.createElement('style');
     style.innerHTML = `
@@ -214,7 +211,6 @@ export default function App() {
     return () => { unsubAssets(); unsubLoans(); unsubSvc(); };
   }, [user, appId]);
 
-  // --- Scanners Logic Improvements ---
   useEffect(() => {
     let scanner = null;
     const startScanner = async () => {
@@ -257,7 +253,7 @@ export default function App() {
         scanner.clear().catch(e => console.error("Error clearing scanner on cleanup", e));
       }
     };
-  }, [isScanning]); // Keep dependencies minimal
+  }, [isScanning]);
 
   useEffect(() => {
     let scannerAdmin = null;
@@ -310,7 +306,8 @@ export default function App() {
 
   const handleAdminLogin = (e) => {
     e.preventDefault();
-    if (adminPassword === '6027') setView('adminDashboard');
+    // MARKER: Updated Password logic here
+    if (adminPassword === 'xcc6027@km') setView('adminDashboard');
     else setErrorMsg('Kata laluan salah!');
   };
 
@@ -393,7 +390,6 @@ export default function App() {
     return bDate < limit;
   };
 
-  // --- Dashboard Data ---
   const activeBorrowed = loans.filter(l => !l.actualReturn);
   const activeService = services.filter(s => s.status !== 'resolved');
   const availableCount = Math.max(0, assets.length - activeBorrowed.length - activeService.length);
@@ -401,7 +397,6 @@ export default function App() {
     .reduce((acc, a) => { const c = a.kategori || 'Lain-lain'; acc[c] = (acc[c] || 0) + 1; return acc; }, {});
   const top3Laptops = assets.filter(a => a.kategori === 'Komputer Riba' && !activeBorrowed.some(l => l.assetId === a.id) && !activeService.some(s => s.assetId === a.id)).slice(0, 3);
 
-  // --- Sub-Renderers ---
   const renderHome = () => (
     <div className="flex flex-col items-center min-h-[85vh] px-4 py-10 space-y-12 max-w-6xl mx-auto w-full">
       <div className="text-center space-y-6 pt-4">
@@ -609,7 +604,7 @@ export default function App() {
        </div>
        <h2 className="text-3xl font-black tracking-[0.3em] uppercase mb-12 italic text-indigo-300">ROOT_LOGIN</h2>
        <form onSubmit={handleAdminLogin} className="space-y-10">
-          <input type="password" required autoFocus className="w-full p-6 rounded-2xl text-center text-4xl font-mono tracking-[0.5em] bg-black/60 border border-white/10 text-white outline-none focus:ring-2 focus:ring-indigo-500 transition-all shadow-inner shadow-indigo-500/10" placeholder="••••" value={adminPassword} onChange={e=>setAdminPassword(e.target.value)} />
+          <input type="password" required autoFocus className="w-full p-6 rounded-2xl text-center text-3xl font-mono tracking-widest bg-black/60 border border-white/10 text-white outline-none focus:ring-2 focus:ring-indigo-500 transition-all shadow-inner shadow-indigo-500/10" placeholder="••••••••" value={adminPassword} onChange={e=>setAdminPassword(e.target.value)} />
           <button type="submit" className="w-full bg-indigo-600 p-6 rounded-2xl font-black text-xl uppercase tracking-[0.2em] shadow-xl shadow-indigo-600/30 hover:bg-indigo-500 transition-all">Access Granted</button>
           <button type="button" onClick={()=>handleNav('home')} className="text-slate-500 text-[10px] uppercase font-mono tracking-widest hover:text-slate-300">Abort</button>
        </form>
