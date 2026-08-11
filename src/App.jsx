@@ -24,7 +24,8 @@ import {
   Tag,
   ExternalLink,
   Settings2,
-  Stars
+  Stars,
+  FileSpreadsheet
 } from 'lucide-react';
 
 import { initializeApp } from 'firebase/app';
@@ -115,6 +116,9 @@ export default function App() {
   const [editingService, setEditingService] = useState(null);
   const [serviceForm, setServiceForm] = useState({ assetId: '', issue: '', reporter: '', dateReported: '', isdDate: '' });
   const [isScanningAdmin, setIsScanningAdmin] = useState(false);
+  
+  // Month picker for Excel reporting (Format: YYYY-MM)
+  const [loanReportMonth, setLoanReportMonth] = useState(new Date().toISOString().substring(0, 7));
 
   useEffect(() => {
     const style = document.createElement('style');
@@ -155,6 +159,7 @@ export default function App() {
         padding: 0.85rem !important;
         border-radius: 1rem !important;
         outline: none !important;
+        color-scheme: dark;
       }
       #qr-reader__scan_region video {
         border-radius: 1.5rem !important;
@@ -175,6 +180,13 @@ export default function App() {
       qrScript.src = 'https://unpkg.com/html5-qrcode';
       qrScript.async = true;
       document.head.appendChild(qrScript);
+    }
+    // EXCEL EXPORT SCRIPT
+    if (!document.getElementById('xlsx-script')) {
+      const xlsxScript = document.createElement('script');
+      xlsxScript.id = 'xlsx-script';
+      xlsxScript.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      document.head.appendChild(xlsxScript);
     }
   }, []);
 
@@ -221,37 +233,22 @@ export default function App() {
             qrbox: { width: 280, height: 280 },
             aspectRatio: 1.0,
             rememberLastUsedCamera: true,
-            supportedScanTypes: [0] // 0 = Html5QrcodeScanType.SCAN_TYPE_CAMERA
+            supportedScanTypes: [0]
           };
-          
           scanner = new window.Html5QrcodeScanner("qr-reader", config, false);
-          
           const onScanSuccess = (decodedText) => {
             processScannedId(decodedText);
             setIsScanning(false);
-            if (scanner) {
-              scanner.clear().catch(e => console.error("Error clearing scanner", e));
-            }
+            if (scanner) scanner.clear().catch(e => console.error(e));
           };
-
-          const onScanError = (errorMessage) => {
-            // Optional: log or ignore specific errors
-          };
-
-          scanner.render(onScanSuccess, onScanError);
-        } catch (e) {
-          console.error("Scanner setup failed", e);
-        }
+          scanner.render(onScanSuccess, () => {});
+        } catch (e) { console.error("Scanner setup failed", e); }
       }
     };
-
-    const timer = setTimeout(startScanner, 300); // Wait for DOM element
-    
+    const timer = setTimeout(startScanner, 300);
     return () => {
       clearTimeout(timer);
-      if (scanner) {
-        scanner.clear().catch(e => console.error("Error clearing scanner on cleanup", e));
-      }
+      if (scanner) scanner.clear().catch(e => console.error(e));
     };
   }, [isScanning]);
 
@@ -306,7 +303,6 @@ export default function App() {
 
   const handleAdminLogin = (e) => {
     e.preventDefault();
-    // MARKER: Updated Password logic here
     if (adminPassword === 'xcc6027@km') setView('adminDashboard');
     else setErrorMsg('Kata laluan salah!');
   };
@@ -382,6 +378,79 @@ export default function App() {
       setScanId('');
     }
   };
+
+  const triggerExcelDownload = (data, filename) => {
+    if (!window.XLSX) {
+      alert("Sistem sedang memuat turun pemalam Excel, sila cuba sebentar lagi.");
+      return;
+    }
+    try {
+      const worksheet = window.XLSX.utils.json_to_sheet(data);
+      const workbook = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(workbook, worksheet, "Senarai_Data");
+      window.XLSX.writeFile(workbook, `${filename}.xlsx`);
+    } catch(err) {
+      console.error(err);
+      alert("Ralat semasa memuat turun Excel.");
+    }
+  };
+
+  const exportAssetsToExcel = () => {
+    const formattedData = assets.map(a => ({
+      "ID ASET": a.id,
+      "KATEGORI": a.kategori,
+      "MODEL": a.model,
+      "LOKASI": a.location,
+      "TARIKH MASUK": a.dateIn
+    }));
+    triggerExcelDownload(formattedData, "Laporan_Aset_ICT_SJKCKM");
+  };
+
+  const exportServicesToExcel = () => {
+    const formattedData = services.map(s => {
+      let statusStr = "TIDAK DIKETAHUI";
+      if (s.status === 'pending') statusStr = 'BELUM REPORT';
+      else if (s.status === 'active') statusStr = 'SUDAH LAPOR ISD';
+      else if (s.status === 'repairing') statusStr = 'SEDANG BAIKI';
+      else if (s.status === 'resolved') statusStr = 'SELESAI';
+
+      return {
+        "ID ASET": s.assetId,
+        "MODEL": s.assetModel,
+        "ISU / MASALAH": s.issue,
+        "NAMA PELAPOR": s.reporter,
+        "TARIKH LAPORAN": s.dateReported,
+        "TARIKH LAPOR ISD": s.isdDate || '-',
+        "STATUS": statusStr,
+        "TARIKH SELESAI": s.resolvedDate || '-'
+      };
+    });
+    triggerExcelDownload(formattedData, "Laporan_Penyelenggaraan_ICT");
+  };
+
+  const exportMonthlyLoansToExcel = () => {
+    // Filter loans matching YYYY-MM
+    const filteredLoans = loans.filter(l => l.dateBorrowed.startsWith(loanReportMonth));
+    
+    if (filteredLoans.length === 0) {
+      alert(`Tiada rekod peminjaman untuk bulan ${loanReportMonth}.`);
+      return;
+    }
+
+    const formattedData = filteredLoans.map(l => ({
+      "ID ASET": l.assetId,
+      "MODEL": l.assetModel,
+      "NAMA GURU (PEMINJAM)": l.teacherName,
+      "TUJUAN KEGUNAAN": l.purpose,
+      "LOKASI PENGGUNAAN": l.useLocation,
+      "TARIKH PINJAM": l.dateBorrowed,
+      "JANGKAAN PULANG": l.expectedReturn,
+      "PULANG SEBENAR": l.actualReturn || 'MASIH DIPINJAM'
+    }));
+
+    triggerExcelDownload(formattedData, `Laporan_Peminjaman_${loanReportMonth}`);
+  };
+
 
   const checkIsOverdue = (dateStr) => {
     const bDate = new Date(dateStr);
@@ -630,8 +699,17 @@ export default function App() {
              <button onClick={() => { setAdminTab('services'); setEditingService(null); }} className={`flex-1 py-5 rounded-[1.5rem] font-black text-xs uppercase tracking-widest transition-all ${adminTab === 'services' ? 'bg-rose-600 text-white shadow-2xl' : 'text-slate-500 hover:text-slate-300'}`}>PENYELENGARAAN</button>
           </div>
 
+          {}
           {adminTab === 'assets' && (
             <div className="space-y-12 animate-in fade-in duration-1000">
+              
+              <div className="flex justify-between items-center bg-black/40 p-6 rounded-[2rem] border border-white/5">
+                 <div className="text-indigo-300 font-black uppercase text-sm tracking-widest pl-4">Pengurusan Senarai Aset</div>
+                 <button onClick={exportAssetsToExcel} className="bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-600 hover:text-white px-6 py-3 rounded-xl font-black text-xs uppercase flex items-center transition-all shadow-lg">
+                   <FileSpreadsheet size={16} className="mr-2"/> Muat Turun Excel
+                 </button>
+              </div>
+
               <form onSubmit={handleAddAsset} className="grid grid-cols-1 md:grid-cols-7 gap-6 items-end bg-white/5 p-10 rounded-[3.5rem] border border-white/5 shadow-2xl">
                 <div className="md:col-span-1"><label className="text-[11px] font-black text-slate-500 ml-4 mb-2 block uppercase tracking-widest">No. Aset</label><input type="text" required className="w-full p-4 rounded-2xl font-black uppercase text-sm" value={newAsset.id} onChange={e => setNewAsset({...newAsset, id: e.target.value.toUpperCase()})} /></div>
                 <div className="md:col-span-1"><label className="text-[11px] font-black text-slate-500 ml-4 mb-2 block uppercase tracking-widest">Kategori</label><select className="w-full p-4 rounded-2xl font-bold appearance-none text-sm" value={newAsset.kategori} onChange={e => setNewAsset({...newAsset, kategori: e.target.value})}>{KATEGORI_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}</select></div>
@@ -643,7 +721,7 @@ export default function App() {
               <div className="overflow-x-auto bg-black/30 rounded-[3rem] border border-white/5 shadow-2xl">
                 <table className="w-full text-left text-sm whitespace-nowrap">
                   <thead className="bg-white/5 text-slate-500 font-mono text-[11px] uppercase tracking-[0.2em]">
-                    <tr><th className="p-8">ID_UNIT</th><th className="p-8">Kategori</th><th className="p-8">Model</th><th className="p-8">Status</th><th className="p-8 text-center">Tindakan</th></tr>
+                    <tr><th className="p-8">ID_UNIT</th><th className="p-8">Kategori</th><th className="p-8">Model</th><th className="p-8">Lokasi</th><th className="p-8">Status</th><th className="p-8 text-center">Tindakan</th></tr>
                   </thead>
                   <tbody className="divide-y divide-white/5 font-mono">
                     {assets.map((a) => {
@@ -655,6 +733,7 @@ export default function App() {
                            <td className="p-6 font-black">{a.id}</td>
                            <td className="p-6"><select className="w-full p-2 text-xs" value={editingAsset.kategori} onChange={e=>setEditingAsset({...editingAsset, kategori:e.target.value})}>{KATEGORI_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}</select></td>
                            <td className="p-6"><input className="w-full p-2 text-xs" value={editingAsset.model} onChange={e=>setEditingAsset({...editingAsset, model:e.target.value})} /></td>
+                           <td className="p-6"><input className="w-full p-2 text-xs" value={editingAsset.location} onChange={e=>setEditingAsset({...editingAsset, location:e.target.value})} /></td>
                            <td colSpan="2" className="p-6 text-right"><button onClick={handleUpdateAsset} className="bg-emerald-600 p-2 px-6 rounded-xl mr-3 font-black text-xs shadow-lg shadow-emerald-500/20 transition-all">SAVE</button><button onClick={()=>setEditingAsset(null)} className="bg-slate-700 p-2 px-6 rounded-xl font-black text-xs transition-all">ESC</button></td>
                          </tr>
                       );
@@ -663,6 +742,7 @@ export default function App() {
                           <td className="p-8 font-black text-white text-xl tracking-widest">{a.id}</td>
                           <td className="p-8 text-indigo-400 font-bold text-lg">{a.kategori}</td>
                           <td className="p-8 text-slate-300 font-bold">{a.model}</td>
+                          <td className="p-8 text-amber-200/80 font-bold uppercase text-sm tracking-widest">{a.location || '-'}</td>
                           <td className="p-8">
                             {isS ? <span className="bg-rose-900/50 text-rose-400 px-4 py-1.5 rounded-xl border border-rose-500/30 font-black text-xs italic shadow-lg shadow-rose-900/20">! SERVIS</span> : 
                              isB ? <span className="bg-amber-900/50 text-amber-400 px-4 py-1.5 rounded-xl border border-amber-500/30 font-black text-xs italic shadow-lg shadow-amber-900/20">@ DIPINJAM</span> : 
@@ -678,49 +758,77 @@ export default function App() {
             </div>
           )}
 
+          {}
           {adminTab === 'loans' && (
-            <div className="overflow-x-auto bg-black/30 rounded-[3rem] border border-white/5 shadow-2xl animate-in slide-in-from-right-12">
-               <table className="w-full text-left text-sm font-mono whitespace-nowrap">
-                  <thead className="bg-white/5 text-[11px] text-slate-500 uppercase tracking-[0.2em]">
-                    <tr><th className="p-8">Unit_Identiti</th><th className="p-8">Nama_Peminjam</th><th className="p-8">Status_Pinjaman</th><th className="p-8 text-center">Tindakan</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {loans.map(l => {
-                       const isEd = editingLoan?.loanId === l.loanId;
-                       if(isEd) return (
-                         <tr key={l.loanId} className="bg-teal-500/20 animate-in fade-in">
-                            <td className="p-6 font-black">{l.assetId}</td>
-                            <td className="p-6"><input className="w-full p-2 font-bold text-sm" value={editingLoan.teacherName} onChange={e=>setEditingLoan({...editingLoan, teacherName:e.target.value})} /></td>
-                            <td className="p-6"><input className="w-full p-2 font-bold text-sm" value={editingLoan.actualReturn || ''} onChange={e=>setEditingLoan({...editingLoan, actualReturn:e.target.value})} placeholder="YYYY-MM-DD" /></td>
-                            <td className="p-6 text-right"><button onClick={handleUpdateLoan} className="bg-emerald-600 p-2 px-6 rounded-xl mr-3 font-black text-xs shadow-lg shadow-emerald-500/20">SAVE</button><button onClick={()=>setEditingLoan(null)} className="bg-slate-700 p-2 px-6 rounded-xl font-black text-xs">ESC</button></td>
-                         </tr>
-                       );
-                       return (
-                        <tr key={l.loanId} className="hover:bg-white/5 group transition-colors">
-                          <td className="p-8">
-                            <p className="font-black text-white text-2xl tracking-widest">{l.assetId}</p>
-                            <p className="text-xs text-indigo-400 font-bold uppercase mt-1">[{l.assetModel}]</p>
-                          </td>
-                          <td className="p-8 font-black text-slate-200 text-xl uppercase tracking-wider italic">{l.teacherName}</td>
-                          <td className="p-8 font-black">
-                             {l.actualReturn ? 
-                               <span className="text-emerald-400 border-2 border-emerald-500/20 px-5 py-2 rounded-2xl bg-emerald-500/5 text-xs shadow-inner shadow-emerald-500/10 tracking-widest font-black">SELESAI_{l.actualReturn}</span> : 
-                               <span className="text-amber-400 border-2 border-amber-500/20 px-5 py-2 rounded-2xl bg-amber-500/5 text-xs animate-pulse shadow-inner shadow-amber-500/10 tracking-widest font-black">DEPLOYED_{l.dateBorrowed}</span>}
-                          </td>
-                          <td className="p-8 flex justify-center gap-8 opacity-0 group-hover:opacity-100 transition-all transform translate-x-4 group-hover:translate-x-0">
-                            <button onClick={()=>setEditingLoan({...l})}><Edit size={28} className="text-teal-400 hover:text-white transition-colors"/></button>
-                            <button onClick={async() => {if(window.confirm("Hapus rekod ini?")) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'loans', l.loanId))}}><Trash2 size={28} className="text-rose-500 hover:text-white transition-colors"/></button>
-                          </td>
-                        </tr>
-                       );
-                    })}
-                  </tbody>
-               </table>
+            <div className="space-y-12 animate-in slide-in-from-right-12">
+               
+               <div className="flex flex-col md:flex-row justify-between items-center bg-black/40 p-6 rounded-[2rem] border border-white/5 gap-4">
+                 <div className="text-teal-300 font-black uppercase text-sm tracking-widest pl-4">Laporan Bulanan Peminjaman</div>
+                 <div className="flex gap-4 items-center w-full md:w-auto">
+                    <input 
+                      type="month" 
+                      value={loanReportMonth} 
+                      onChange={e => setLoanReportMonth(e.target.value)} 
+                      className="bg-black/50 border border-white/10 text-white px-4 py-3 rounded-xl font-mono text-sm outline-none focus:border-teal-500 flex-1 md:flex-none" 
+                    />
+                    <button onClick={exportMonthlyLoansToExcel} className="bg-teal-600/30 text-teal-400 border border-teal-500/40 hover:bg-teal-600 hover:text-white px-6 py-3 rounded-xl font-black text-xs uppercase flex items-center transition-all shadow-lg whitespace-nowrap">
+                      <FileSpreadsheet size={16} className="mr-2"/> Muat Turun
+                    </button>
+                 </div>
+              </div>
+
+               <div className="overflow-x-auto bg-black/30 rounded-[3rem] border border-white/5 shadow-2xl">
+                 <table className="w-full text-left text-sm font-mono whitespace-nowrap">
+                    <thead className="bg-white/5 text-[11px] text-slate-500 uppercase tracking-[0.2em]">
+                      <tr><th className="p-8">Unit_Identiti</th><th className="p-8">Nama_Peminjam</th><th className="p-8">Status_Pinjaman</th><th className="p-8 text-center">Tindakan</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {loans.map(l => {
+                         const isEd = editingLoan?.loanId === l.loanId;
+                         if(isEd) return (
+                           <tr key={l.loanId} className="bg-teal-500/20 animate-in fade-in">
+                              <td className="p-6 font-black">{l.assetId}</td>
+                              <td className="p-6"><input className="w-full p-2 font-bold text-sm" value={editingLoan.teacherName} onChange={e=>setEditingLoan({...editingLoan, teacherName:e.target.value})} /></td>
+                              <td className="p-6"><input className="w-full p-2 font-bold text-sm" value={editingLoan.actualReturn || ''} onChange={e=>setEditingLoan({...editingLoan, actualReturn:e.target.value})} placeholder="YYYY-MM-DD" /></td>
+                              <td className="p-6 text-right"><button onClick={handleUpdateLoan} className="bg-emerald-600 p-2 px-6 rounded-xl mr-3 font-black text-xs shadow-lg shadow-emerald-500/20">SAVE</button><button onClick={()=>setEditingLoan(null)} className="bg-slate-700 p-2 px-6 rounded-xl font-black text-xs">ESC</button></td>
+                           </tr>
+                         );
+                         return (
+                          <tr key={l.loanId} className="hover:bg-white/5 group transition-colors">
+                            <td className="p-8">
+                              <p className="font-black text-white text-2xl tracking-widest">{l.assetId}</p>
+                              <p className="text-xs text-indigo-400 font-bold uppercase mt-1">[{l.assetModel}]</p>
+                            </td>
+                            <td className="p-8 font-black text-slate-200 text-xl uppercase tracking-wider italic">{l.teacherName}</td>
+                            <td className="p-8 font-black">
+                               {l.actualReturn ? 
+                                 <span className="text-emerald-400 border-2 border-emerald-500/20 px-5 py-2 rounded-2xl bg-emerald-500/5 text-xs shadow-inner shadow-emerald-500/10 tracking-widest font-black">SELESAI_{l.actualReturn}</span> : 
+                                 <span className="text-amber-400 border-2 border-amber-500/20 px-5 py-2 rounded-2xl bg-amber-500/5 text-xs animate-pulse shadow-inner shadow-amber-500/10 tracking-widest font-black">DEPLOYED_{l.dateBorrowed}</span>}
+                            </td>
+                            <td className="p-8 flex justify-center gap-8 opacity-0 group-hover:opacity-100 transition-all transform translate-x-4 group-hover:translate-x-0">
+                              <button onClick={()=>setEditingLoan({...l})}><Edit size={28} className="text-teal-400 hover:text-white transition-colors"/></button>
+                              <button onClick={async() => {if(window.confirm("Hapus rekod ini?")) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'loans', l.loanId))}}><Trash2 size={28} className="text-rose-500 hover:text-white transition-colors"/></button>
+                            </td>
+                          </tr>
+                         );
+                      })}
+                    </tbody>
+                 </table>
+               </div>
             </div>
           )}
 
+          {}
           {adminTab === 'services' && (
              <div className="space-y-12 animate-in fade-in duration-1000">
+
+                <div className="flex justify-between items-center bg-black/40 p-6 rounded-[2rem] border border-white/5">
+                   <div className="text-rose-300 font-black uppercase text-sm tracking-widest pl-4">Laporan Penyelenggaraan</div>
+                   <button onClick={exportServicesToExcel} className="bg-rose-600/30 text-rose-300 border border-rose-500/40 hover:bg-rose-600 hover:text-white px-6 py-3 rounded-xl font-black text-xs uppercase flex items-center transition-all shadow-lg">
+                     <FileSpreadsheet size={16} className="mr-2"/> Muat Turun Excel
+                   </button>
+                </div>
+
                 <div className="galaxy-card p-10 rounded-[3rem] border border-indigo-500/30 shadow-2xl shadow-indigo-500/10">
                   <div className="flex flex-col md:flex-row items-center gap-8">
                     <div className="bg-indigo-500/30 p-6 rounded-[2rem] shadow-2xl border border-indigo-500/40"><Info className="text-indigo-300" size={48} /></div>
