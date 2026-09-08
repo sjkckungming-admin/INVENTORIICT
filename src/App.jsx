@@ -120,6 +120,9 @@ export default function App() {
   // Month picker for Excel reporting (Format: YYYY-MM)
   const [loanReportMonth, setLoanReportMonth] = useState(new Date().toISOString().substring(0, 7));
 
+  // Custom Modal State to replace native alerts/confirms
+  const [modalState, setModalState] = useState({ isOpen: false, title: '', message: '', isConfirm: false, onConfirm: null });
+
   useEffect(() => {
     const style = document.createElement('style');
     style.innerHTML = `
@@ -181,7 +184,6 @@ export default function App() {
       qrScript.async = true;
       document.head.appendChild(qrScript);
     }
-    // EXCEL EXPORT SCRIPT
     if (!document.getElementById('xlsx-script')) {
       const xlsxScript = document.createElement('script');
       xlsxScript.id = 'xlsx-script';
@@ -209,17 +211,17 @@ export default function App() {
       const d = s.docs.map(doc => doc.data());
       d.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
       setAssets(d); setIsDbReady(true);
-    });
+    }, (err) => console.error(err));
     const unsubLoans = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'loans'), (s) => {
       const d = s.docs.map(doc => doc.data());
       d.sort((a, b) => b.timestamp - a.timestamp);
       setLoans(d);
-    });
+    }, (err) => console.error(err));
     const unsubSvc = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'services'), (s) => {
       const d = s.docs.map(doc => doc.data());
       d.sort((a, b) => b.timestamp - a.timestamp);
       setServices(d);
-    });
+    }, (err) => console.error(err));
     return () => { unsubAssets(); unsubLoans(); unsubSvc(); };
   }, [user, appId]);
 
@@ -267,6 +269,14 @@ export default function App() {
     return () => { if (scannerAdmin) scannerAdmin.clear(); };
   }, [isScanningAdmin]);
 
+  const showConfirm = (title, message, onConfirmCallback) => {
+    setModalState({ isOpen: true, title, message, isConfirm: true, onConfirm: onConfirmCallback });
+  };
+
+  const showAlert = (title, message) => {
+    setModalState({ isOpen: true, title, message, isConfirm: false, onConfirm: null });
+  };
+
   const handleNav = (v) => {
     setView(v); setErrorMsg(''); setSuccessMsg(''); setScanId('');
     setSelectedBorrowAssets([]); setActiveReturnAsset(null); setIsScanning(false); setIsScanningAdmin(false);
@@ -277,6 +287,7 @@ export default function App() {
 
   const submitBorrow = async (e) => {
     e.preventDefault();
+    if (!user) return;
     const ps = selectedBorrowAssets.map((asset, i) => {
       const lid = 'L-' + Date.now() + '-' + i;
       return setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'loans', lid), {
@@ -290,6 +301,7 @@ export default function App() {
   };
 
   const submitReturn = async () => {
+    if (!user) return;
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'loans', activeReturnAsset.loanId), { 
       actualReturn: new Date().toISOString().split('T')[0] 
     });
@@ -303,46 +315,54 @@ export default function App() {
 
   const handleAdminLogin = (e) => {
     e.preventDefault();
-    if (adminPassword === 'xcc6027@km') setView('adminDashboard');
+    if (adminPassword === '6027') setView('adminDashboard');
     else setErrorMsg('Kata laluan salah!');
   };
 
   const handleAddAsset = async (e) => {
     e.preventDefault();
+    if (!user) return;
     const sid = newAsset.id.toUpperCase().replace(/\//g, '-');
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assets', sid), { ...newAsset, id: newAsset.id.toUpperCase(), timestamp: Date.now() });
     setNewAsset({ id: '', kategori: 'Komputer Riba', model: '', location: '', dateIn: '' });
-    alert("Unit baharu telah ditambah.");
+    showAlert('Berjaya', "Unit baharu telah ditambah.");
   };
 
-  const handleDeleteAsset = async (id) => {
-    if (window.confirm("Adakah anda pasti mahu memadam aset ini?")) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assets', id.replace(/\//g, '-')));
+  const handleDeleteAsset = (id) => {
+    showConfirm('Pengesahan Padam', "Adakah anda pasti mahu memadam aset ini?", async () => {
+      if (!user) return;
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assets', id.replace(/\//g, '-')));
+    });
   };
 
   const handleUpdateAsset = async () => {
+    if (!user) return;
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assets', editingAsset.id.replace(/\//g, '-')), editingAsset);
     setEditingAsset(null);
-    alert("Maklumat berjaya dikemas kini.");
+    showAlert('Berjaya', "Maklumat berjaya dikemas kini.");
   };
 
   const handleUpdateLoan = async () => {
+    if (!user) return;
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'loans', editingLoan.loanId), editingLoan);
     setEditingLoan(null);
   };
 
   const handleAddService = async (e) => {
     e.preventDefault();
+    if (!user) return;
     const sid = 'S-' + Date.now();
     const asset = assets.find(a => a.id.toUpperCase() === serviceForm.assetId.toUpperCase());
-    if(!asset) { alert("ID Aset tidak dijumpai!"); return; }
+    if(!asset) { showAlert('Ralat', "ID Aset tidak dijumpai!"); return; }
     await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'services', sid), {
       ...serviceForm, serviceId: sid, assetId: asset.id, assetModel: asset.model, status: 'pending', timestamp: Date.now()
     });
     setServiceForm({ assetId: '', issue: '', reporter: '', dateReported: '', isdDate: '' });
-    alert("Kerosakan berjaya dilaporkan.");
+    showAlert('Berjaya', "Kerosakan berjaya dilaporkan.");
   };
 
   const handleUpdateService = async () => {
+    if (!user) return;
     if (editingService.status === 'resolved' && !editingService.resolvedDate) {
       editingService.resolvedDate = new Date().toISOString().split('T')[0];
     }
@@ -351,13 +371,17 @@ export default function App() {
   };
 
   const handleUpdateServiceStatus = async (id, s) => {
+    if (!user) return;
     const p = { status: s };
     if (s === 'resolved') p.resolvedDate = new Date().toISOString().split('T')[0];
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'services', id), p);
   };
 
-  const handleDeleteService = async (id) => {
-    if (window.confirm("Padam rekod penyelenggaraan ini?")) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'services', id));
+  const handleDeleteService = (id) => {
+    showConfirm('Pengesahan Padam', "Padam rekod penyelenggaraan ini?", async () => {
+      if (!user) return;
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'services', id));
+    });
   };
 
   const processScannedId = (idString) => {
@@ -373,7 +397,7 @@ export default function App() {
       setScanId('');
     } else if (view === 'return') {
       const activeLoan = loans.find(l => l.assetId.toUpperCase() === upperScanId && !l.actualReturn);
-      if (!activeLoan) { setErrorMsg(`Tiada rekod pinjaman aktif.`); return; }
+      if (!activeLoan) { setErrorMsg(`Tiada rekod pinjaman aktif untuk unit ini.`); return; }
       setActiveReturnAsset(activeLoan);
       setScanId('');
     }
@@ -381,7 +405,7 @@ export default function App() {
 
   const triggerExcelDownload = (data, filename) => {
     if (!window.XLSX) {
-      alert("Sistem sedang memuat turun pemalam Excel, sila cuba sebentar lagi.");
+      showAlert('Ralat', "Sistem sedang memuat turun pemalam Excel, sila cuba sebentar lagi.");
       return;
     }
     try {
@@ -391,7 +415,7 @@ export default function App() {
       window.XLSX.writeFile(workbook, `${filename}.xlsx`);
     } catch(err) {
       console.error(err);
-      alert("Ralat semasa memuat turun Excel.");
+      showAlert('Ralat', "Ralat semasa memuat turun Excel.");
     }
   };
 
@@ -433,7 +457,7 @@ export default function App() {
     const filteredLoans = loans.filter(l => l.dateBorrowed.startsWith(loanReportMonth));
     
     if (filteredLoans.length === 0) {
-      alert(`Tiada rekod peminjaman untuk bulan ${loanReportMonth}.`);
+      showAlert('Info', `Tiada rekod peminjaman untuk bulan ${loanReportMonth}.`);
       return;
     }
 
@@ -451,7 +475,6 @@ export default function App() {
     triggerExcelDownload(formattedData, `Laporan_Peminjaman_${loanReportMonth}`);
   };
 
-
   const checkIsOverdue = (dateStr) => {
     const bDate = new Date(dateStr);
     const limit = new Date();
@@ -465,6 +488,37 @@ export default function App() {
   const categoryCounts = assets.filter(a => !activeBorrowed.some(l => l.assetId === a.id) && !activeService.some(s => s.assetId === a.id))
     .reduce((acc, a) => { const c = a.kategori || 'Lain-lain'; acc[c] = (acc[c] || 0) + 1; return acc; }, {});
   const top3Laptops = assets.filter(a => a.kategori === 'Komputer Riba' && !activeBorrowed.some(l => l.assetId === a.id) && !activeService.some(s => s.assetId === a.id)).slice(0, 3);
+
+  const renderModal = () => {
+    if (!modalState.isOpen) return null;
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div className="galaxy-card p-8 rounded-[2rem] max-w-md w-full border border-indigo-500/50 shadow-[0_0_50px_rgba(99,102,241,0.2)] animate-in zoom-in-95 duration-200">
+          <h3 className="text-2xl font-black mb-4 uppercase tracking-widest text-indigo-300">{modalState.title}</h3>
+          <p className="text-slate-300 font-bold mb-8">{modalState.message}</p>
+          <div className="flex justify-end gap-4">
+            <button
+              onClick={() => setModalState({ isOpen: false })}
+              className="px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest bg-slate-800 hover:bg-slate-700 transition-colors"
+            >
+              Tutup
+            </button>
+            {modalState.isConfirm && (
+              <button
+                onClick={() => {
+                  if (modalState.onConfirm) modalState.onConfirm();
+                  setModalState({ isOpen: false });
+                }}
+                className="px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest bg-rose-600 hover:bg-rose-500 shadow-[0_0_15px_rgba(225,29,72,0.4)] transition-colors"
+              >
+                Sahkan
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const renderHome = () => (
     <div className="flex flex-col items-center min-h-[85vh] px-4 py-10 space-y-12 max-w-6xl mx-auto w-full">
@@ -653,7 +707,7 @@ export default function App() {
           ) : (
             <div className="space-y-12 animate-in slide-in-from-bottom-12">
               <div className="bg-white/5 p-12 rounded-[3rem] border border-white/10 grid grid-cols-2 gap-8 text-2xl font-bold shadow-2xl">
-                 <div className="col-span-2 text-teal-400 border-b border-white/5 pb-6 mb-4 text-3xl font-black uppercase italic tracking-widest font-black">Record Found:</div>
+                 <div className="col-span-2 text-teal-400 border-b border-white/5 pb-6 mb-4 text-3xl font-black uppercase italic tracking-widest">Record Found:</div>
                  <div className="text-slate-500 text-sm uppercase font-black tracking-widest">No. Aset:</div><div className="text-white font-mono">{activeReturnAsset.assetId}</div>
                  <div className="text-slate-500 text-sm uppercase font-black tracking-widest">Peminjam:</div><div className="text-indigo-400 font-black">{activeReturnAsset.teacherName}</div>
               </div>
@@ -681,7 +735,7 @@ export default function App() {
   );
 
   const renderAdminDashboard = () => (
-    <div className="max-w-7xl mx-auto mt-6 bg-slate-900/95 backdrop-blur-3xl rounded-[3.5rem] border border-white/10 overflow-hidden min-h-[90vh] flex flex-col shadow-[0_0_60px_rgba(0,0,0,0.7)]">
+    <div className="max-w-7xl mx-auto mt-6 bg-slate-900/95 backdrop-blur-3xl rounded-[3.5rem] border border-white/10 overflow-hidden min-h-[90vh] flex flex-col shadow-[0_0_60px_rgba(0,0,0,0.7)] relative">
        <div className="p-12 flex flex-col lg:flex-row justify-between items-center bg-white/5 border-b border-white/5 gap-8">
           <div className="flex items-center">
             <div className="bg-indigo-500/20 p-5 rounded-3xl mr-6 border border-indigo-500/30 shadow-2xl"><ShieldCheck size={44} className="text-indigo-400" /></div>
@@ -807,7 +861,7 @@ export default function App() {
                             </td>
                             <td className="p-8 flex justify-center gap-8 opacity-0 group-hover:opacity-100 transition-all transform translate-x-4 group-hover:translate-x-0">
                               <button onClick={()=>setEditingLoan({...l})}><Edit size={28} className="text-teal-400 hover:text-white transition-colors"/></button>
-                              <button onClick={async() => {if(window.confirm("Hapus rekod ini?")) await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'loans', l.loanId))}}><Trash2 size={28} className="text-rose-500 hover:text-white transition-colors"/></button>
+                              <button onClick={()=>showConfirm('Pengesahan Padam', "Hapus rekod ini?", async () => { if (!user) return; await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'loans', l.loanId)) })}><Trash2 size={28} className="text-rose-500 hover:text-white transition-colors"/></button>
                             </td>
                           </tr>
                          );
@@ -923,6 +977,9 @@ export default function App() {
         {view === 'adminLogin' && renderAdminLogin()}
         {view === 'adminDashboard' && renderAdminDashboard()}
       </main>
+      
+      {/* Replace native alerts with this custom modal */}
+      {renderModal()}
     </div>
   );
 }
