@@ -315,7 +315,7 @@ export default function App() {
 
   const handleAdminLogin = (e) => {
     e.preventDefault();
-    if (adminPassword === '6027') setView('adminDashboard');
+    if (adminPassword === 'xcc6027') setView('adminDashboard');
     else setErrorMsg('Kata laluan salah!');
   };
 
